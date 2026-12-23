@@ -22,14 +22,6 @@ from datetime import date, datetime
 
 
 
-class SendOtpRequest(BaseModel):
-    email: EmailStr
-    name: Optional[str] = "User"
-
-class VerifyOtpRequest(BaseModel):
-    email: EmailStr
-    otp: str
-
 class SignUp(BaseModel):
     name: str
     email: EmailStr
@@ -40,7 +32,6 @@ class SignUp(BaseModel):
     company_id: Optional[str] = None
     password: str
     c_password: str
-    otp: Optional[str] = None
 
 class SignIn(BaseModel):
 

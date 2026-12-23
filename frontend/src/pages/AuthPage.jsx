@@ -44,7 +44,6 @@ export default function AuthPage() {
     role: "user",
     company_name: "",
     company_id: "",
-    otp: "",
   });
 
   // Helper for DD/MM/YYYY date formatting on input
@@ -61,41 +60,6 @@ export default function AuthPage() {
       formatted = `${val.slice(0, 2)}/${val.slice(2, 4)}/${val.slice(4, 8)}`;
     }
     setSignUpData((prev) => ({ ...prev, dob: formatted }));
-  };
-
-  // OTP Verification States
-  const [otpSent, setOtpSent] = useState(false);
-  const [sendingOtp, setSendingOtp] = useState(false);
-  const [otpVerified, setOtpVerified] = useState(false);
-  const [otpTimer, setOtpTimer] = useState(0);
-
-  const handleSendOtp = async () => {
-    if (!signUpData.email || !signUpData.email.includes("@")) {
-      setErrorMsg("Please enter a valid email address first to receive the OTP.");
-      return;
-    }
-
-    setErrorMsg("");
-    setSuccessMsg("");
-    setSendingOtp(true);
-
-    try {
-      const resp = await api.post("/api/auth/send-otp", {
-        email: signUpData.email.trim(),
-        name: signUpData.name.trim() || "User",
-      });
-
-      setOtpSent(true);
-      // Clean user input without autofilling so user manually enters the code from their email
-      setSignUpData((prev) => ({ ...prev, otp: "" }));
-      setSuccessMsg(`Verification code has been sent to ${signUpData.email}. Please check your inbox and enter the code below.`);
-      setOtpTimer(60);
-    } catch (err) {
-      const detail = err.response?.data?.detail || "Failed to send verification code.";
-      setErrorMsg(detail);
-    } finally {
-      setSendingOtp(false);
-    }
   };
 
   const handleSignIn = async (e) => {
@@ -140,11 +104,6 @@ export default function AuthPage() {
       return;
     }
 
-    if (!signUpData.otp || signUpData.otp.trim().length !== 6) {
-      setErrorMsg("Please click 'Send OTP' and enter the 6-digit verification code sent to your email.");
-      return;
-    }
-
     // Validate and convert DD/MM/YYYY to YYYY-MM-DD
     let isoDob = "2000-01-01";
     if (signUpData.dob) {
@@ -186,7 +145,6 @@ export default function AuthPage() {
         role: signUpData.role,
         company_name: signUpData.role === "recruiter" ? signUpData.company_name.trim() : null,
         company_id: signUpData.role === "recruiter" ? (signUpData.company_id || "").trim() : null,
-        otp: signUpData.otp.trim(),
       });
 
       const { access_token, user } = response.data;
@@ -379,52 +337,20 @@ export default function AuthPage() {
                 <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                   Email Address
                 </label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      required
-                      value={signUpData.email}
-                      onChange={(e) =>
-                        setSignUpData({ ...signUpData, email: e.target.value })
-                      }
-                      placeholder="jane.doe@example.com"
-                      className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleSendOtp}
-                    disabled={sendingOtp || !signUpData.email}
-                    className="px-3.5 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 text-xs font-bold transition-all disabled:opacity-50 flex items-center gap-1 flex-shrink-0"
-                  >
-                    {sendingOtp ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
-                  </button>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={signUpData.email}
+                    onChange={(e) =>
+                      setSignUpData({ ...signUpData, email: e.target.value })
+                    }
+                    placeholder="jane.doe@example.com"
+                    className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                  />
                 </div>
               </div>
-
-              {/* Email Verification OTP Code Input Field (Shown ONLY after clicking Send OTP) */}
-              {otpSent && (
-                <div className="animate-in fade-in slide-in-from-top-2 duration-200">
-                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                    Email Verification Code (OTP)
-                  </label>
-                  <div className="relative">
-                    <Shield className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      maxLength={6}
-                      value={signUpData.otp}
-                      onChange={(e) =>
-                        setSignUpData({ ...signUpData, otp: e.target.value })
-                      }
-                      placeholder="Enter 6-digit OTP code sent to your email"
-                      className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    />
-                  </div>
-                </div>
-              )}
 
               {/* Role Picker */}
               <div>

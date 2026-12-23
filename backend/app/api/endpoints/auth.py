@@ -1,16 +1,11 @@
-import random
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from datetime import datetime, timedelta
-from typing import Optional, List, Dict
+from datetime import datetime
+from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.database import get_db
-from app.models.database_models import Users, EmailOTP
+from app.models.database_models import Users
 from app.models.schemas import (
     SignUp,
     SignIn,
@@ -19,9 +14,7 @@ from app.models.schemas import (
     UserUpdate,
     ChangePassword,
     ForgotPassword,
-    MessageResponse,
-    SendOtpRequest,
-    VerifyOtpRequest
+    MessageResponse
 )
 from app.core.authentication import (
     hash_password,
@@ -31,129 +24,6 @@ from app.core.authentication import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["1. Authentication & Onboarding"])
-
-
-def send_otp_email_smtp(recipient_email: str, recipient_name: str, otp_code: str) -> bool:
-    """Send real OTP email from HireMind via SMTP with fallback logger."""
-    subject = f"HireMind Verification Code: {otp_code}"
-    
-    html_content = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="utf-8">
-        <style>
-            body {{ font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px; }}
-            .container {{ max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }}
-            .brand {{ font-size: 22px; font-weight: 800; color: #4f46e5; margin-bottom: 20px; }}
-            .title {{ font-size: 18px; font-weight: 700; color: #0f172a; margin-bottom: 12px; }}
-            .code-box {{ display: inline-block; padding: 14px 28px; background: #eef2ff; border: 2px dashed #6366f1; border-radius: 12px; font-size: 32px; font-weight: 900; letter-spacing: 6px; color: #4338ca; margin: 20px 0; }}
-            .footer {{ font-size: 12px; color: #64748b; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 16px; }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <div class="brand">✨ HireMind Verification</div>
-            <div class="title">Hello {recipient_name},</div>
-            <p>Welcome to <strong>HireMind</strong>! Use the verification code below to verify your email address and complete your signup:</p>
-            <div class="code-box">{otp_code}</div>
-            <p>This verification code is valid for <strong>10 minutes</strong>. If you did not request this verification, please ignore this message.</p>
-            <div class="footer">
-                &copy; {datetime.utcnow().year} HireMind AI Talent Screening Engine. All rights reserved.
-            </div>
-        </div>
-    </body>
-    </html>
-    """
-
-    # If SMTP credentials are provided, send live email
-    if settings.SMTP_USER and settings.SMTP_PASSWORD:
-        try:
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = subject
-            msg["From"] = f"HireMind <{settings.SMTP_USER}>"
-            msg["To"] = recipient_email
-            msg.attach(MIMEText(html_content, "html"))
-
-            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=12) as server:
-                server.starttls()
-                server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-                server.sendmail(settings.SMTP_USER, [recipient_email], msg.as_string())
-            print(f"[HireMind OTP Email] Successfully dispatched live OTP to {recipient_email}")
-            return True
-        except Exception as e:
-            print(f"[HireMind OTP Email Error] Failed to send via SMTP to {recipient_email}: {e}")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to deliver verification email to {recipient_email}. Please ensure the email address is valid."
-            )
-    else:
-        print(f"[HireMind OTP] (SMTP credentials not configured) Verification code for {recipient_email}: {otp_code}")
-
-    return False
-
-
-@router.post(
-    "/send-otp",
-    summary="[OTP] Send verification OTP to recipient email"
-)
-def send_otp(request: SendOtpRequest, db: Session = Depends(get_db)):
-    email = request.email.lower().strip()
-    otp_code = f"{random.randint(100000, 999999)}"
-    expires_at = datetime.utcnow() + timedelta(minutes=10)
-
-    record = db.query(EmailOTP).filter(EmailOTP.email == email).first()
-    if record:
-        record.otp = otp_code
-        record.expires_at = expires_at
-        record.verified = False
-        record.created_at = datetime.utcnow()
-    else:
-        db.add(EmailOTP(email=email, otp=otp_code, expires_at=expires_at, verified=False))
-    db.commit()
-
-    # Dispatch email
-    send_otp_email_smtp(email, request.name or "User", otp_code)
-
-    return {
-        "status": "success",
-        "message": f"Verification code sent to {email}",
-        "expires_in_minutes": 10
-    }
-
-
-@router.post(
-    "/verify-otp",
-    summary="[OTP] Verify OTP code"
-)
-def verify_otp(request: VerifyOtpRequest, db: Session = Depends(get_db)):
-    email = request.email.lower().strip()
-    record = db.query(EmailOTP).filter(EmailOTP.email == email).first()
-
-    if not record:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No verification code found for this email. Please click 'Send OTP'."
-        )
-
-    if datetime.utcnow() > record.expires_at:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Verification code has expired. Please request a new OTP."
-        )
-
-    if record.otp != request.otp.strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid verification code. Please check your email."
-        )
-
-    record.verified = True
-    db.commit()
-    return {
-        "status": "success",
-        "message": "Email verified successfully!"
-    }
 
 
 # ======================================================
@@ -171,34 +41,6 @@ def signup(user_in: SignUp, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Password and Confirm Password do not match."
-        )
-
-    clean_email = user_in.email.lower().strip()
-    
-    # Strictly require OTP verification before signup
-    if not user_in.otp or len(user_in.otp.strip()) != 6:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Please click 'Send OTP' and enter the 6-digit verification code sent to your email."
-        )
-
-    record = db.query(EmailOTP).filter(EmailOTP.email == clean_email).first()
-    if not record:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No verification code found for this email. Please click 'Send OTP' to receive your verification code."
-        )
-
-    if datetime.utcnow() > record.expires_at:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Verification code has expired. Please click 'Send OTP' to request a new code."
-        )
-
-    if record.otp != user_in.otp.strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid verification code. Please check the code sent to your email."
         )
 
     existing_user = db.query(Users).filter(Users.email == user_in.email).first()
@@ -225,7 +67,6 @@ def signup(user_in: SignUp, db: Session = Depends(get_db)):
         c_password=hashed_pwd
     )
     db.add(new_user)
-    db.delete(record)
     db.commit()
     db.refresh(new_user)
 
