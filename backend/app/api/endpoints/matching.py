@@ -450,6 +450,18 @@ def get_history_detail(
     }
 
 
+@router.delete("/history/clear", summary="Clear all evaluation history for current user [Protected]")
+def clear_all_history(
+    current_user: Users = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    db.query(MatchEvaluationRecord).filter(
+        (MatchEvaluationRecord.user_id == current_user.id) | (MatchEvaluationRecord.user_id.is_(None))
+    ).delete()
+    db.commit()
+    return {"message": "All evaluation history cleared successfully."}
+
+
 @router.delete("/history/{history_id}", summary="Delete an evaluation record [Protected]")
 def delete_history_item(
     history_id: int,
@@ -472,18 +484,6 @@ def delete_history_item(
     db.delete(rec)
     db.commit()
     return {"message": f"Evaluation record {history_id} deleted successfully."}
-
-
-@router.delete("/history/clear", summary="Clear all evaluation history for current user [Protected]")
-def clear_all_history(
-    current_user: Users = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    db.query(MatchEvaluationRecord).filter(
-        (MatchEvaluationRecord.user_id == current_user.id) | (MatchEvaluationRecord.user_id.is_(None))
-    ).delete()
-    db.commit()
-    return {"message": "All evaluation history cleared successfully."}
 
 
 @router.get("/leaderboard/{job_id}", response_model=LeaderboardResponse, summary="Get ranked candidate leaderboard with detailed SWOT analysis for a job [Protected]")

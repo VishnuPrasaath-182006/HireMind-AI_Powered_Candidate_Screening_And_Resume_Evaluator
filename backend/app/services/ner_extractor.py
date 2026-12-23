@@ -3,24 +3,12 @@ import os
 import re
 from typing import List, Set, Dict, Any, Optional
 
-try:
-    # pyrefly: ignore [missing-import]
-    import spacy
-    try:
-        nlp = spacy.load("en_core_web_sm")
-    except Exception:
-        nlp = spacy.blank("en")
-except Exception:
-    nlp = None
-
-
 def find_data_file(filename: str) -> Optional[str]:
     possible_paths = [
         os.path.join(os.getcwd(), 'data', filename),
         os.path.join(os.path.dirname(__file__), '..', '..', 'data', filename),
         os.path.join(os.path.dirname(__file__), '..', 'data', filename),
         os.path.join(os.path.dirname(__file__), '..', '..', 'backend', 'data', filename),
-        os.path.abspath(os.path.join(r'c:\Users\Dell\Music\Vishnu\Skills\Hackathon\ResumeBuilder\data', filename))
     ]
     for p in possible_paths:
         if os.path.exists(p):

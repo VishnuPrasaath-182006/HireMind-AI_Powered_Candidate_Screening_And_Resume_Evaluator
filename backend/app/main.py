@@ -3,6 +3,7 @@ from typing import Optional, List
 from fastapi import FastAPI, Depends, HTTPException, status, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -33,8 +34,11 @@ from app.api.endpoints.matching import router as matching_router
 from app.api.endpoints.metrics import router as metrics_router
 from app.api.endpoints.analytics import router as analytics_router
 
-# Create database tables automatically
-Base.metadata.create_all(bind=engine)
+# Create database tables automatically (guard against cold-start/offline DB errors)
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception as exc:
+    print(f"Warning: could not run create_all on startup: {exc}")
 
 tags_metadata = [
     {
@@ -105,6 +109,18 @@ def root():
         ],
         "docs": "/docs"
     }
+
+
+@app.get("/api/health", tags=["1. Authentication & Security"], summary="Database & API Health Check")
+def health_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "ok", "database": "connected", "version": "2.2.0"}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Database unavailable: {type(exc).__name__}"
+        )
 
 
 # Auth routes are cleanly provided by auth_router (Step 1) mounted below

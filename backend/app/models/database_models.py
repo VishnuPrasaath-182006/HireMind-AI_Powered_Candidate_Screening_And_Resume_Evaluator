@@ -99,3 +99,13 @@ class MatchEvaluationRecord(Base):
     learning_path = Column(JSON, default=list)
     ats_evaluation = Column(JSON, default=dict, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailOTP(Base):
+    __tablename__ = "email_otps"
+
+    email = Column(String(255), primary_key=True, index=True)
+    otp = Column(String(16), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    verified = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)

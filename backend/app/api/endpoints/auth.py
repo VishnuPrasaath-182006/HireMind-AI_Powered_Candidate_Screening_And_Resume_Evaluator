@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models.database_models import Users
+from app.models.database_models import Users, EmailOTP
 from app.models.schemas import (
     SignUp,
     SignIn,
@@ -31,9 +31,6 @@ from app.core.authentication import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["1. Authentication & Onboarding"])
-
-# In-memory OTP storage: email -> {"otp": str, "expires_at": datetime, "verified": bool}
-OTP_STORAGE: Dict[str, dict] = {}
 
 
 def send_otp_email_smtp(recipient_email: str, recipient_name: str, otp_code: str) -> bool:
@@ -100,19 +97,23 @@ def send_otp_email_smtp(recipient_email: str, recipient_name: str, otp_code: str
     "/send-otp",
     summary="[OTP] Send verification OTP to recipient email"
 )
-def send_otp(request: SendOtpRequest):
+def send_otp(request: SendOtpRequest, db: Session = Depends(get_db)):
     email = request.email.lower().strip()
     otp_code = f"{random.randint(100000, 999999)}"
     expires_at = datetime.utcnow() + timedelta(minutes=10)
 
-    OTP_STORAGE[email] = {
-        "otp": otp_code,
-        "expires_at": expires_at,
-        "verified": False
-    }
+    record = db.query(EmailOTP).filter(EmailOTP.email == email).first()
+    if record:
+        record.otp = otp_code
+        record.expires_at = expires_at
+        record.verified = False
+        record.created_at = datetime.utcnow()
+    else:
+        db.add(EmailOTP(email=email, otp=otp_code, expires_at=expires_at, verified=False))
+    db.commit()
 
     # Dispatch email
-    sent = send_otp_email_smtp(email, request.name or "User", otp_code)
+    send_otp_email_smtp(email, request.name or "User", otp_code)
 
     return {
         "status": "success",
@@ -125,9 +126,9 @@ def send_otp(request: SendOtpRequest):
     "/verify-otp",
     summary="[OTP] Verify OTP code"
 )
-def verify_otp(request: VerifyOtpRequest):
+def verify_otp(request: VerifyOtpRequest, db: Session = Depends(get_db)):
     email = request.email.lower().strip()
-    record = OTP_STORAGE.get(email)
+    record = db.query(EmailOTP).filter(EmailOTP.email == email).first()
 
     if not record:
         raise HTTPException(
@@ -135,19 +136,20 @@ def verify_otp(request: VerifyOtpRequest):
             detail="No verification code found for this email. Please click 'Send OTP'."
         )
 
-    if datetime.utcnow() > record["expires_at"]:
+    if datetime.utcnow() > record.expires_at:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Verification code has expired. Please request a new OTP."
         )
 
-    if record["otp"] != request.otp.strip():
+    if record.otp != request.otp.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid verification code. Please check your email."
         )
 
-    record["verified"] = True
+    record.verified = True
+    db.commit()
     return {
         "status": "success",
         "message": "Email verified successfully!"
@@ -180,20 +182,20 @@ def signup(user_in: SignUp, db: Session = Depends(get_db)):
             detail="Please click 'Send OTP' and enter the 6-digit verification code sent to your email."
         )
 
-    record = OTP_STORAGE.get(clean_email)
+    record = db.query(EmailOTP).filter(EmailOTP.email == clean_email).first()
     if not record:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No verification code found for this email. Please click 'Send OTP' to receive your verification code."
         )
 
-    if datetime.utcnow() > record["expires_at"]:
+    if datetime.utcnow() > record.expires_at:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Verification code has expired. Please click 'Send OTP' to request a new code."
         )
 
-    if record["otp"] != user_in.otp.strip():
+    if record.otp != user_in.otp.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid verification code. Please check the code sent to your email."
@@ -210,7 +212,6 @@ def signup(user_in: SignUp, db: Session = Depends(get_db)):
     role_clean = (user_in.role or "user").lower().strip()
     comp_name = user_in.company_name if role_clean == "recruiter" else None
     comp_id = user_in.company_id if role_clean == "recruiter" else None
-    print(f"DEBUG SIGNUP: role={role_clean}, comp_name={comp_name}, comp_id={comp_id}, raw={user_in.model_dump()}")
 
     new_user = Users(
         name=user_in.name,
@@ -224,6 +225,7 @@ def signup(user_in: SignUp, db: Session = Depends(get_db)):
         c_password=hashed_pwd
     )
     db.add(new_user)
+    db.delete(record)
     db.commit()
     db.refresh(new_user)
 

@@ -105,7 +105,7 @@ export default function CandidateRankingPage() {
     setAuditResult(null);
     setAuditError("");
     try {
-      const resp = await api.post("/api/metrics/bias/audit", {
+      const resp = await api.post("/api/metrics/bias-audit", {
         job_id: parseInt(selectedJobId, 10),
         candidate_id: candidate.candidate_id,
         threshold: 0.5,
